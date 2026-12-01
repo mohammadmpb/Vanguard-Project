@@ -1,264 +1,177 @@
-# Vanguard AI: Advanced Traffic Control & Biometric Security Suite
+# Vanguard — Local Computer-Vision Access-Management Prototype
 
-[![Python Version](https://img.shields.io/badge/Python-3.9-blue.svg)](https://www.python.org/)
-[![Framework](https://img.shields.io/badge/AI%20Core-YOLOv8%20%7C%20InsightFace-orange.svg)]()
-[![Database](https://img.shields.io/badge/Database-SQLite3%20%2B%20AES--256-green.svg)]()
-[![UI](https://img.shields.io/badge/UI-Tkinter%20%7C%20ttkbootstrap-purple.svg)]()
+[![License: not specified](https://img.shields.io/badge/license-not--specified-lightgrey.svg)](#license)
+[![Python version: not declared](https://img.shields.io/badge/python-version%20not%20declared-lightgrey.svg)](#prerequisites)
+[![Computer vision](https://img.shields.io/badge/computer%20vision-OpenCV%20%7C%20Ultralytics%20YOLO-blue.svg)](#technology-stack)
+[![Platform](https://img.shields.io/badge/platform-Windows--oriented-informational.svg)](#prerequisites)
+[![Contribution status](https://img.shields.io/badge/contributions-license%20needs%20resolution-orange.svg)](#contributing)
+[![CI](https://img.shields.io/badge/CI-not%20configured-lightgrey.svg)](#project-status-and-roadmap)
 
-Vanguard is an enterprise-grade, high-performance automated access control and identity verification suite. Designed for high-throughput institutional gates (e.g., university campuses), Vanguard combines real-time Deep Learning pipelines with military-grade biometric encryption and robust network camera telemetry to deliver a secure, localized, and standalone surveillance solution.
+Vanguard is a desktop computer-vision prototype that brings vehicle license-plate reading and face recognition into one local application. It pairs a Tkinter monitoring UI with a separate face-enrollment tool, Ultralytics YOLO models, InsightFace, and a SQLite database.
 
-The system is split into two specialized applications sharing a synchronized, multi-threaded secure data layer:
-1. **Vanguard Monitoring System (`main.py`)**: The primary real-time pipeline for plate recognition, facial tracking, and automated entry/denial execution.
-2. **Vanguard Enrollment System (`enrollment.py`)**: A secure administrative terminal featuring multi-view biometric enrollment and dynamic identity profiling.
+### Why this project
 
----
+Camera analytics often depend on vendor-specific platforms and cloud services. Vanguard is an inspectable starting point for developers, researchers, and organizations exploring a locally operated alternative: it processes camera or file input on the host machine and stores application records in a local database. That local-first design can reduce dependence on a hosted analytics backend and make experimentation easier with ordinary cameras and existing video files. It is not, by itself, a guarantee of privacy, security, lower total cost, or reliable access decisions.
 
-## 🛠️ Key Architectural Pillars
+> **Project maturity:** This is an early-stage desktop prototype, not a packaged or validated security product. It does not control a physical gate or relay. The repository has no declared Python version, dependency lock, automated test suite, CI workflow, build/installer script, or open-source license. Review [Limitations and responsible use](#limitations-and-responsible-use) and [License](#license) before using or redistributing it.
 
-### 1. Dual-Modal Neural Inference Pipeline
-*   **License Plate Recognition (LPR)**: Powered by a split-stage YOLO architecture. The first model isolates the vehicle plate zone (`vanguard_plate_v2.pt`), while a highly optimized secondary model (`vanguard_char_v3.pt`) executes character segmentation and alphanumeric token parsing.
-*   **Facial Analysis & Tracking**: Integrates the `buffalo_s` model family via InsightFace over ONNX Runtime. It uses a thread-safe custom Centroid Tracker (`FaceTracker`) with identity stabilization to track moving targets, eliminating duplicate logs and fluctuating similarity scores.
-*   **FPS Optimization Core**: Multi-threaded execution pipelines decoupling the frame acquisition thread (RTSP/Webcam) from the heavy AI inference loop using high-throughput atomic queues (`queue.Queue`). Includes a spatial throttling option allowing customizable frame skips without losing tracking persistence.
+## What it does
 
-### 2. Biometric Cryptography & Secure Storage
-*   **AES-256 Symmetric Encryption**: Facial embeddings are serialized via `pickle` and fully encrypted using the Fernet specification (`cryptography.fernet`) before being committed to the database as high-security binary BLOBs. This effectively mitigates raw biometric data theft vectors even in compromised environment scenarios.
-*   **Isolated Schema Engine**: Built upon a single-connection, thread-safe SQLite3 wrapper utilizing Write-Ahead Logging (`WAL`), low-overhead memory temporary storage allocation, and automated multi-layer table migrations.
+- **Monitor a camera, video, or still image:** The main application offers webcam capture, video-file selection, and still-image loading.
+- **Detect and read vehicle plates:** A plate-detection YOLO model proposes plate regions; a second YOLO model detects characters, which the application orders and maps into a plate string. The UI includes plate permissions, event history, and a list of vehicles currently marked inside.
+- **Recognize and track faces:** InsightFace `buffalo_s` produces face detections and embeddings. A lightweight centroid-distance tracker associates detections between frames, and the application compares embeddings against enrolled profiles.
+- **Enroll face profiles:** `enrollment.py` provides a separate webcam-driven UI that collects three face embeddings at different yaw angles and stores them against an ID, name, and role.
+- **Store application records locally:** `database.py` creates SQLite tables for plate permissions, traffic logs, vehicles inside, face users, and traffic statistics. Face embeddings are encrypted with Fernet before being stored.
+- **Render a desktop interface:** The main UI uses Tkinter with `ttkbootstrap`; Pillow and Arabic shaping/bidi packages support image display and Persian text rendering used by the current UI.
 
-### 3. Localization & Temporal Access Controls
-*   **Jalali (Persian Shami) Calendar Integration**: Completely replaces traditional chronological countdowns with absolute temporal access restrictions. The system converts Persian inputs directly to global Unix timestamps for verification, checking expiration limits down to the second.
-*   **Bidi Real-time Rendering**: Combines `arabic_reshaper` and `python-bidi` with custom TrueType graphics subroutines to overlay complex right-to-left Persian text on real-time BGR frame spaces flawlessly.
+These are implemented code paths, not claims of production accuracy, continuous availability, or suitability for unattended access decisions.
 
-### 4. Production Hardening & Anti-Tamper Hooks
-*   **Dynamic UI Integrity Inspection**: Incorporates embedded obfuscated base64 integrity strings and dynamic logical runtime callbacks that verify visual attribution state. Any unauthorized removal or alteration of development credentials results in automated application termination (`sys.exit()`).
-*   **Resilient Camera Telemetry**: Includes advanced stream telemetry overriding native FFmpeg behaviors over RTSP. By forcing TCP transport protocols over UDP and clearing buffers natively, it guarantees zero-latency, artifact-free processing of enterprise network streams (e.g., Dahua, Hikvision, Tiandy IP Cameras).
+## Architecture and data flow
 
----
-
-## 🏗️ System Architecture & Workflow
-
-```
-[ Camera Stream / RTSP over TCP ] ──► [ Atomic Frame Queue ]
-│
-┌───────────────────────┴───────────────────────┐
-▼                                               ▼
-[ Deep LPR Pipeline ]                           [ InsightFace Tracking ]
-(Plate Detection ──► Char OCR)                   (Centroid Fixation ──► Identity Sync)
-│                                               │
-└───────────────────────┬───────────────────────┘
-▼
-[ Synchronized Safe Core ]
-│
-┌─────────────────────────┴─────────────────────────┐
-▼                                                   ▼
-[ Permission Engine (Unix TS) ]                     [ AES-256 Encrypted BLOB Engine ]
-Evaluates Temporal Expiry Bound                    Decrypts Embedding Matrix for Cosine Match
+```text
+Webcam / video file / still image
+                 │
+     capture and processing threads
+                 │
+     bounded frame/result queues
+                 │
+       ┌─────────┴──────────┐
+       │                    │
+YOLO plate detector    InsightFace face analysis
+       │                    │
+YOLO character model   embedding comparison + tracker
+       │                    │
+plate string +         recognized / unknown face event
+permission lookup      │
+       └─────────┬──────────┘
+                 │
+   Tkinter display, event history,
+   local SQLite records and image crops
 ```
 
----
+`main.py` is the monitoring application and owns the UI, video handling, model loading, plate/face inference, tracking, and event display. `enrollment.py` is a separate application for enrolling face profiles. Both use `DatabaseManager` from `database.py`; it initializes the local database and Fernet key when instantiated.
 
-## 🗃️ Database Schema Spec
+## Technology stack
 
-The database engine (`database.py`) maintains absolute relational integrity across 5 operational environments:
+| Area | Implementation in this repository |
+| --- | --- |
+| Language | Python (the repository does not declare a supported version) |
+| Desktop UI | Tkinter / `tkinter.ttk`, `ttkbootstrap` |
+| Image and video | OpenCV (`cv2`), Pillow |
+| Plate detection and character recognition | Ultralytics `YOLO`, using repository weights `vanguard_plate_v2.pt` and `vanguard_char_v3.pt` in `main.py` |
+| Face detection and embeddings | InsightFace `FaceAnalysis`, model pack `buffalo_s` |
+| Inference runtime | `onnxruntime-gpu` dependency; the code requests CUDA and CPU execution providers |
+| Numerical processing | NumPy |
+| Local persistence | Python `sqlite3` and Fernet encryption from `cryptography` |
+| Persian text handling | `arabic-reshaper`, `python-bidi` |
 
-| Table Name | Primary Key | Key Columns | Cryptographic Status |
-| :--- | :--- | :--- | :--- |
-| `permissions` | `plate_number` | `owner_name`, `role`, `max_duration (Unix TS)` | Plaintext Normalized Token |
-| `traffic_logs` | `id (Auto-Inc)` | `plate_number`, `status`, `image_path`, `detection_time` | Relational Storage Lookup |
-| `vehicles_inside` | `plate_number` | `entry_time`, `owner_name` | Runtime Live Cache |
-| `face_users` | `national_id` | `name`, `role`, `face_encoding (BLOB)`, `created_at` | **AES-256 Fernet Encrypted** |
-| `face_logs` | `id (Auto-Inc)` | `person_name`, `role`, `status`, `image_path`, `detection_time`| Isolation Tracking Index |
+The dependency list is in `requirements.txt`. It is unpinned: it does not specify package versions or a tested Python version. The checked-in `weights/` directory also contains `vanguard_char_v2.pt` and `yolo11n.pt`; the current main entry point loads the v2 plate detector and v3 character model, not those two additional files.
 
----
+## Prerequisites
 
-## 🚀 Installation & Local Workspace Setup
+- A Python installation compatible with the packages in `requirements.txt`. **This repository does not currently specify or test a minimum/supported Python version.**
+- Windows is the most clearly supported target: camera capture uses OpenCV's DirectShow backend (`cv2.CAP_DSHOW`) and the main UI looks for fonts under `C:/Windows/Fonts`. Other platforms may require code or environment changes.
+- A webcam for live monitoring and enrollment. The monitoring application can also open video and image files.
+- The tracked YOLO weight files are included in `weights/`. The InsightFace `buffalo_s` model pack is not tracked here; InsightFace may download it on first initialization. An internet connection may therefore be needed on first launch unless the model pack is provisioned locally.
+- `onnxruntime-gpu` is listed in `requirements.txt`. The code requests CUDA first and CPU second, but GPU acceleration requires a compatible NVIDIA driver/CUDA environment. The project does not provide a tested CUDA/driver matrix.
 
-### Prerequisites
-*   Windows 10 / 11 (Architecture optimized for AMD64/x86_64)
-*   Python 3.9.x
-*   CUDA Toolkit & cuDNN (Optional, for GPU acceleration via `CUDAExecutionProvider`)
+## Installation
 
-### 1. Clone the Repository
-```bash
-git clone https://github.com/Mousapour-Lab/Vanguard-AI-Suite.git
-cd Vanguard-AI-Suite
-```
-
-### 2. Instantiate and Activate Environment
+Run these commands from the repository root. The environment activation example is for Windows PowerShell.
 
 ```powershell
-python -m venv .venv
+git clone https://github.com/mohammadmpb/Vanguard-Project.git
+cd Vanguard-Project
+py -m venv .venv
 .\.venv\Scripts\Activate.ps1
-```
-
-### 3. Deploy Dependency Tree
-
-```powershell
 python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 ```
 
-*Note: If building on offline environments, ensure the `.insightface/models/buffalo_s` weights path is accurately provisioned inside your user root partition.*
+If PowerShell prevents activation, use the corresponding activation command for your shell, or invoke the environment's Python directly (for example, `.\.venv\Scripts\python.exe -m pip install -r requirements.txt`). Package versions are not pinned, so installations made at different times may resolve to different dependency sets.
 
----
+## Run
 
-## 📦 Compilation & Production Deployment
-
-The project features an automated, single-command orchestration engine (`build.py`) that handles dynamic `_internal` library compilation via PyInstaller, bundles binary assets, and outputs a complete desktop application suite.
-
-### To compile the binary runtime distribution:
+Start the monitoring application and enrollment application in separate terminal sessions from the repository root:
 
 ```powershell
-python build.py
+python main.py
 ```
 
-The unified production build is allocated directly inside: `.\dist\Vanguard_Suite\`
-
-### Installation Wizard Compilation (Inno Setup)
-
-An optimized script (`setup.iss`) is included to compile the installation layout into a high-speed, enterprise desktop wizard utilizing `lzma2/fast` architecture:
-
-1. Open Inno Setup Compiler.
-2. Load `setup.iss`.
-3. Execute Compile (`Ctrl + F9`).
-4. Your clean distribution package `Vanguard_Setup_Fast.exe` will be built inside a dedicated `Vanguard_Build` directory right on your Desktop.
-
----
-
-## 🪪 Developer & Maintainer
-
-* **Lead Engineer**: Mohammad Mousapour
-* **Role**: Computer Engineering Student & Software Automations Developer
-* **GitHub Profile**: [@Mousapour-Lab](https://github.com/Mousapour-Lab)
-
----
-
-## 📄 License & Intellectual Property
-
-Copyright © 2026 Mohammad Mousapour. All rights reserved.
-Developed as a high-security automated computer vision suite. Unauthorized commercial redistribution, binary decompilation, or brand removal is strictly protected under local property policies.
-
----
-<div dir="rtl">
-
-## سامانه هوشمند کنترل تردد دانشگاهی و امنیت بیومتریک ونگارد (Vanguard AI)
-پروژه ونگارد (Vanguard) یک سوئیت نرم‌افزاری تجاری، با کارایی بالا و بومی‌سازی شده برای کنترل تردد خودکار و تایید هویت بیومتریک است. این سامانه با هدف استفاده در گیت‌های پرتردد سازمانی و دانشگاهی طراحی شده و با تلفیق خطوط لوله یادگیری عمیق (Deep Learning)، رمزنگاری داده‌های بیومتریک در سطح نظامی و تلمتری پایدار دوربین‌های تحت شبکه، یک راهکار نظارتی کاملاً محلی (Offline) و مستقل ارائه می‌دهد.
-
-این سامانه از دو بخش نرم‌افزاری مجزا تشکیل شده که هر دو از یک لایه دیتابیس امن و همگام‌سازی شده (Thread-Safe) استفاده می‌کنند:
-*   **سامانه مانیتورینگ و کنترل تردد اصلی (`main.py`)**: هسته پردازش تصویر زنده جهت شناسایی پلاک خودرو، ردیابی چهره و صدور خودکار مجوز ورود/خروج.
-*   **سامانه ثبت‌نام و مدیریت پرسنل (`enrollment.py`)**: پنل اداری امن جهت اسکن سه‌بعدی و چندزاویه‌ای چهره و تعریف دقیق سطوح دسترسی پرسنل.
-
----
-
-### 🛠️ ستون‌های اصلی معماری پروژه
-#### ۱. خط لوله استنتاج عصبی دوگانه (Dual-Modal Inference)
-*   **تشخیص و خوانش پلاک (LPR)**: بهره‌گیری از معماری دو مرحله‌ای YOLO. مدل اول پلاک خودرو را در تصویر ایزوله می‌کند (`vanguard_plate_v2.pt`) و مدل دوم (`vanguard_char_v3.pt`) با دقت بالا عملیات بخش‌بندی کاراکترها و تبدیل آن‌ها به توکن‌های متنی انگلیسی را انجام می‌دهد.
-*   **تحلیل و ردیابی چهره**: ادغام مدل‌های خانواده `buffalo_s` از فریم‌ورک InsightFace بر بستر ONNX Runtime. ردیاب هوشمند اختصاصی (`FaceTracker`) با استفاده از الگوریتم Centroid و پایدارسازی هویت، مانع از ثبت لاگ‌های تکراری یا نوسان درصد شباهت در تصاویر متحرک می‌شود.
-*   **بهینه‌سازی نرخ فریم (FPS Throttling)**: جداسازی کامل ترد دریافت تصاویر (وبکم/RTSP) از ترد پردازش‌های سنگین هوش مصنوعی با کمک صف‌های اتمیک (`queue.Queue`) که پردازش بدون لگ را روی پردازنده‌های معمولی (CPU) تضمین می‌کند.
-
-#### ۲. امنیت اطلاعات و رمزنگاری بیومتریک در سطح نظامی
-*   **رمزنگاری متقارت AES-256**: امبدینگ‌های ۵۱۲ بعدی چهره ابتدا توسط `pickle` سریالایز شده و سپس با الگوریتم استاندارد Fernet (`cryptography.fernet`) رمزنگاری می‌شوند تا به صورت باینری (BLOB) در دیتابیس ذخیره گردند. این کار مانع از سرقت داده‌های بیومتریک حتی در صورت دسترسی غیرمجاز به فایل دیتابیس می‌شود.
-*   **دیتابیس ایزوله و همگام‌سازی شده**: پیاده‌سازی کلاس مدیریت دیتابیس به صورت کاملاً Thread-Safe با استفاده از قفل‌های بازگشتی (RLock) در پایتون، فعال‌سازی حالت نوشتن موازی دیتابیس (WAL) و بهینه‌سازی سرعت تراکنش‌ها.
-
-#### ۳. بومی‌سازی و موتور رندر فارسی
-*   **یکپارچه‌سازی تقویم جلالی (شمسی)**: حذف کامل سیستم‌های تایمر سنتی و جایگزینی آن با سیستم کنترل دسترسی بر اساس تاریخ انقضای دقیق شمسی. نرم‌افزار به صورت خودکار ورودی‌های تاریخ شمسی کاربر را به Timestamp استاندارد یونیکس تبدیل کرده و دسترسی‌ها را ثانیه‌به‌ثانیه کنترل می‌کند.
-*   **رندر بی‌نقص متون فارسی (Bidi)**: تلفیق کتابخانه‌های `arabic_reshaper` و `python-bidi` برای نوشتن راست‌به‌چپ متون فارسی روی فریم‌های زنده تصویر با فونت‌های TrueType بومی بدون به هم ریختگی حروف.
-
-#### ۴. مقاوم‌سازی نرم‌افزار و قلاب‌های ضدتخریب (Anti-Tamper)
-*   **بررسی یکپارچگی رابط کاربری**: تعبیه لایه‌های امنیتی با کدهای رمزنگاری‌شده Base64 که در پس‌زمینه صحت کپی‌رایت توسعه‌دهنده را بررسی می‌کنند. در صورت هرگونه دستکاری یا تغییر در کدهای کپی‌رایت، نرم‌افزار بلافاصله به صورت خودکار خاموش می‌شود (`sys.exit()`).
-*   **تلمتری پایدار جریان ویدیو**: اعمال تنظیمات اختصاصی روی هک درایور FFmpeg برای دوربین‌های تحت شبکه (مانند Dahua). سیستم با اجبار پروتکل RTSP روی بستر TCP به جای UDP و پاکسازی بلادرنگ بافرها، استریم بدون تاخیر و فاقد آرتیفکت‌های تصویری را ارائه می‌دهد.
-
----
-
-### 🏗️ معماری سیستم و گردش کار
-<div dir="ltr">
-
-```
-[ دوربین مداربسته / RTSP روی TCP ] ──► [ صف اتمیک فریم‌ها ]
-                                              │
-                      ┌───────────────────────┴───────────────────────┐
-                      ▼                                               ▼
-         [ خط لوله پلاک‌خوان هوشمند ]                       [ ردیابی چهره InsightFace ]
-       (یافتن پلاک ──► پردازش کاراکترها)               (الگوریتم سنتروئید ──► تایید هویت)
-                      │                                               │
-                      └───────────────────────┬───────────────────────┘
-                                              ▼
-                                   [ هسته پردازش همگام ]
-                                              │
-                    ┌─────────────────────────┴─────────────────────────┐
-                    ▼                                                   ▼
-       [ موتور مجوزدهی (Unix TS) ]                     [ هسته رمزنگاری AES-256 ]
-    بررسی تاریخ انقضای پلاک به ثانیه                  رمزگشایی امبدینگ چهره برای تطبیق کوساین
-```
-</div>
-
----
-
-### 🗃️ طرحواره (Schema) دیتابیس امن
-دیتابیس سیستم (`database.py`) یکپارچگی اطلاعات را در ۵ جدول عملیاتی حفظ می‌کند:
-
-| نام جدول | کلید اصلی | ستون‌های کلیدی | وضعیت رمزنگاری |
-| :--- | :--- | :--- | :--- |
-| `permissions` | `plate_number` | `owner_name`, `role`, `max_duration (Unix TS)` | توکن پلاک نرمال شده |
-| `traffic_logs` | `id (Auto-Inc)` | `plate_number`, `status`, `image_path`, `detection_time` | اطلاعات تردد خودروها |
-| `vehicles_inside` | `plate_number` | `entry_time`, `owner_name` | کش خودروهای فعال داخل دانشگاه |
-| `face_users` | `national_id` | `name`, `role`, `face_encoding (BLOB)`, `created_at` | **رمزنگاری شده با کلید اختصاصی AES-256** |
-| `face_logs` | `id (Auto-Inc)` | `person_name`, `role`, `status`, `image_path`, `detection_time`| اطلاعات تردد افراد |
-
----
-
-### 🚀 راهنمای نصب و راه‌اندازی محلی
-#### پیش‌نیازها
-*   ویندوز 10 یا 11 (معماری پردازنده x64)
-*   پایتون نسخه 3.9.x
-*   ابزار CUDA Toolkit و cuDNN (اختیاری - جهت شتاب‌دهی سخت‌افزاری هوش مصنوعی با کارت‌های گرافیک انویدیا)
-
-#### ۱. شبیه‌سازی (Clone) مخزن
-```bash
-git clone https://github.com/Mousapour-Lab/Vanguard-AI-Suite.git
-cd Vanguard-AI-Suite
-```
-
-#### ۲. ساخت و فعال‌سازی محیط مجازی پایتون
 ```powershell
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
+python enrollment.py
 ```
 
-#### ۳. نصب وابستگی‌های پکیج
-```powershell
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
+The monitoring UI enables its input controls after its YOLO and InsightFace models load. Use its tabs to monitor input, inspect history, and manage plate permissions. The enrollment app needs a working webcam and loads the InsightFace model before enabling registration. For a first launch, allow time for model initialization and, if required, the InsightFace model download.
+
+## Local data and privacy
+
+When `DatabaseManager` starts, it creates the following files in the directory containing `database.py` if they do not already exist:
+
+- `vanguard_secure.db` — SQLite database.
+- `vanguard.key` — Fernet key used to encrypt/decrypt face-embedding payloads.
+
+The `logs/` directory is used for event image crops. The main app currently sets that directory relative to its working directory, so running commands from the repository root keeps the images under the repository's `logs/` folder.
+
+**Only face-embedding payloads are encrypted by the database code.** Names, roles, IDs, plate records, event metadata, and saved image crops are not encrypted by this application. The key is stored separately from the database but next to the Python source, not in a managed secret store. Protect both files and the machine account with operating-system controls. Back up the database and key together: losing the key makes existing encrypted embeddings unreadable. Avoid committing runtime databases, keys, face images, or other personal data.
+
+## Repository layout
+
+```text
+.
+├── main.py                       # Monitoring UI, camera/file input, inference, tracking, and event display
+├── enrollment.py                 # Separate webcam face-enrollment UI
+├── database.py                   # SQLite schema and database / embedding-encryption operations
+├── requirements.txt              # Unpinned Python dependencies
+├── README.md                     # Project documentation
+├── logs/
+│   └── .gitkeep                  # Keeps the runtime image-log directory in Git
+└── weights/
+    ├── vanguard_plate_v2.pt      # Plate-detection model loaded by main.py
+    ├── vanguard_char_v3.pt       # Character model loaded by main.py
+    ├── vanguard_char_v2.pt       # Additional tracked character-model weight
+    └── yolo11n.pt                # Additional tracked YOLO weight; not loaded by current entry points
 ```
-*نکته: در صورت استفاده از سیستم‌های کاملاً آفلاین، مطمئن شوید که پوشه مدل‌های چهره در مسیر `.insightface/models/buffalo_s` در پوشه کاربری شما کپی شده باشد.*
 
----
+## Limitations and responsible use
 
-### 📦 کامپایل پروژه و ساخت نسخه نصبی تک‌فایلی
-پروژه مجهز به یک اسکریپت کاملاً خودکار برای کامپایل آسان به نام `build.py` است. این اسکریپت تمام کتابخانه‌های `_internal` و لایه‌های گرافیکی هر دو نرم‌افزار را ادغام کرده و یک نسخه پرتابل بی‌نقص خروجی می‌دهد.
+Vanguard handles biometric and vehicle data. Before collecting or processing real people's data, establish an appropriate legal basis, provide required notices, obtain consent where applicable, set retention/access policies, and assess the risks for the deployment jurisdiction. Do not use the application as the sole basis for denying someone access or making other high-impact decisions without human review and independent validation.
 
-##### دستور کامپایل در پاورشل:
-```powershell
-python build.py
-```
-خروجی نهایی و یکپارچه در این پوشه ذخیره خواهد شد: `.\dist\Vanguard_Suite\`
+Important implementation limitations visible in the current code include:
 
-#### ساخت جادوگر نصب (Inno Setup)
-یک اسکریپت اختصاصی (`setup.iss`) با معماری فشرده‌سازی پرسرعت `lzma2/fast` برای SSDها طراحی شده است:
-1.  نرم‌افزار Inno Setup Compiler را باز کنید.
-2.  فایل `setup.iss` را لود کنید.
-3.  دکمه کامپایل (`Ctrl + F9`) را بزنید.
-4.  فایل نصبی نهایی شما به نام `Vanguard_Setup_Fast.exe` در پوشه `Vanguard_Build` روی دسکتاپ شما ساخته می‌شود.
+- **Plate permission duration is not enforced.** The UI stores a duration in `permissions.max_duration`, but the monitoring path only checks whether a plate exists; it does not compare the stored duration with the current time. A listed duration must not be relied on as an expiry control.
+- **Person events can appear as vehicles inside.** Face and vehicle events share the generic `log_entry` path. An accepted face event can therefore be inserted into `vehicles_inside`, even though it is not a vehicle. Treat this view as unreliable until event types are separated.
+- **Database concurrency needs hardening.** A SQLite connection and cursor are shared with `check_same_thread=False`, while UI and processing threads can call database methods. The wrapper has no synchronization lock around cursor operations.
+- **Some failures are hidden.** Broad exception handlers in the monitoring and model-loading paths can suppress inference or database errors instead of showing a clear status in the UI.
+- **User-provided names are used in image filenames.** Sanitize profile names before using them in filesystem paths; do not expose the current image-writing path to untrusted enrollment input.
+- **The cryptographic key is colocated with application files.** This does not protect against an attacker who can read the application directory or machine account. The code also uses Python `pickle` for embedding serialization; do not load untrusted database/key material.
+- **Operational behavior is not yet validated.** The repository includes no automated tests, supported-platform matrix, dependency lock, or CI workflow. Model accuracy, false-accept/false-reject rates, performance, and failure recovery have not been documented or independently evaluated.
+- **No gate actuator is implemented.** The application records and displays events; this repository does not include relay, GPIO, or door-controller integration.
+- **Model and package provenance is not documented.** Verify the licenses and redistribution terms for the included weights and third-party models/packages before distributing a bundled application.
 
----
+## Project status and roadmap
 
-### 🪪 توسعه‌دهنده و صاحب اثر
-*   **مهندس ناظر و برنامه‌نویس**: محمد موسی‌پور
-*   **سمت**: دانشجوی مهندسی کامپیوتر و توسعه‌دهنده اتوماسیون‌های نرم‌افزاری هوشمند
-*   **پروفایل گیت‌هاب**: [@Mousapour-Lab](https://github.com/Mousapour-Lab)
+There is currently no CI/build status to report because this repository does not include a workflow configuration or a packaging script. The following are suggested next steps, not features already delivered:
 
----
+1. Add an explicit open-source license and document the provenance and terms for all model weights.
+2. Add database, plate parsing, permission-expiry, tracker, and enrollment tests; then automate them in CI.
+3. Pin and test dependency versions, document supported Python/OS/GPU configurations, and provide reproducible setup diagnostics.
+4. Serialize database access safely, harden key storage and backup/restore guidance, and define data-retention controls for logs and biometrics.
+5. Make model loading and inference failures visible in the UI, and document performance/recognition evaluation with representative test data.
+6. Add packaging only after the install and model-distribution story is reproducible.
 
-### 📄 حق مالکیت معنوی و لایسنس
-کلیه حقوق مادی و معنوی این نرم‌افزار متعلق به محمد موسی‌پور می‌باشد. این سیستم به عنوان یک سوئیت پیشرفته بینایی ماشین با تدابیر امنیتی و بومی توسعه یافته است. هرگونه بازنشر تجاری، مهندسی معکوس کدهای کامپایل شده یا حذف برند و کپی‌رایت توسعه‌دهنده بدون کسب اجازه کتبی ممنوع و تحت پیگرد قانونی است.
+## Contributing
 
-</div>
+Contributions are welcome once the licensing status is resolved. Useful contributions include tests, dependency/platform documentation, accessibility improvements, bug reports with reproducible steps, and privacy/security hardening.
+
+Before opening a pull request:
+
+1. Open an issue for larger changes so the scope can be discussed.
+2. Keep changes focused and explain any behavior or schema changes.
+3. Include tests for new logic where possible. There is not yet an established test command or test suite; please describe manual validation performed.
+4. Do not include real biometric data, runtime databases, Fernet keys, or private camera footage in commits or issue attachments.
+5. Check third-party and model-weight licensing before adding or redistributing assets.
+
+## License
+
+**No license file or open-source license is currently present in this repository.** The previous README text asserted “All rights reserved,” which is inconsistent with an open-source grant. This README does not grant usage, modification, or redistribution rights. Before presenting Vanguard as an open-source project or accepting external contributions, the maintainers should choose and add an explicit license, confirm they have the right to license the source and included model weights, and update this section. Until then, all rights remain with the respective rights holders.
